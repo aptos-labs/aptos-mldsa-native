@@ -1,0 +1,31 @@
+[package]
+name = "aptos-mldsa-native"
+description = "ML-DSA-44 (FIPS 204) from a vendored copy of mldsa-native, portable C only"
+version = "0.1.0"
+build = "build.rs"
+links = "aptos_mldsa_native"
+# Our Rust and C glue is LicenseRef-Aptos; the vendored mldsa-native sources (mldsa-native/) are
+# Apache-2.0 OR ISC OR MIT, see mldsa-native/LICENSE.
+license = "LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)"
+
+# Same values as aptos-core's [workspace.package] (except `repository`).
+authors = ["Aptos Labs <opensource@aptoslabs.com>"]
+edition = "2024"
+homepage = "https://aptosnetwork.com/"
+publish = false
+repository = "https://github.com/aptos-labs/aptos-mldsa-native"
+rust-version = "1.100"
+
+[dependencies]
+
+# Same version requirements as aptos-core's [workspace.dependencies], so that aptos-core's
+# Cargo.lock resolves them when it uses this crate as a git dependency.
+[build-dependencies]
+cc = "1.2.50"
+
+[dev-dependencies]
+hex = "0.4.3"
+sha2 = "0.9.3"
+
+# A standalone workspace: never absorbed into a parent directory's workspace.
+[workspace]

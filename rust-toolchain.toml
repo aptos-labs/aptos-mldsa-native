@@ -1,0 +1,6 @@
+[toolchain]
+channel = "1.100.1"
+
+# Same channel as aptos-core. As in aptos-core, formatting is checked with the nightly rustfmt
+# (`cargo +nightly fmt`), so rustfmt is not listed here.
+components = ["cargo", "clippy", "rustc", "rust-std"]

@@ -1,0 +1,153 @@
+# aptos-mldsa-native
+
+ML-DSA-44 ([FIPS 204](https://csrc.nist.gov/pubs/fips/204/final)) key generation, signing and
+verification for Rust, built from a vendored, unmodified copy of
+[mldsa-native](https://github.com/pq-code-package/mldsa-native) v2.1.0 compiled as portable C.
+
+This crate is the low-level backend of `aptos_crypto::ml_dsa_44` in
+[aptos-core](https://github.com/aptos-labs/aptos-core), which depends on it as a git dependency
+pinned to a commit of this repository. Higher-level types (keys, encodings, zeroization of secrets
+held by Rust) live there, not here.
+
+About the name: "mldsa-native" is the upstream project's name
+([pq-code-package/mldsa-native](https://github.com/pq-code-package/mldsa-native), where "native"
+means a C implementation); it is unrelated to Move native functions. The layering is like `blst`
+(C library plus Rust bindings) versus `blstrs` (higher-level types on top): this crate is the
+former, `aptos_crypto::ml_dsa_44` the latter.
+
+## What it builds
+
+- **ML-DSA-44 only** (NIST security category 2). No other parameter set is compiled.
+- **Portable C only.** None of mldsa-native's native (assembly/intrinsics) backends, and no
+  runtime CPU-feature detection, so every machine runs the same code. The native backend sources
+  are not even vendored.
+- **No heap allocation.** All temporaries are on the stack, so verification cannot fail for
+  environmental reasons. Peak stack use is about 30 KB for `verify`, 55 KB for `sign` and 30 KB
+  for `keypair_from_seed`; Rust's default 2 MiB thread stack is plenty.
+- **No RNG in C.** Only mldsa-native's deterministic entry points are compiled: the key-generation
+  seed and the signing randomness `rnd` come from the caller.
+- **Namespaced symbols.** Every symbol the static library exports is prefixed with
+  `APTOS_MLDSA44_`, so it cannot clash with another copy of mldsa-native (e.g. the one inside
+  AWS-LC) in the same binary; mldsa-native's internal functions have internal linkage. The Rust
+  side calls three of them: `APTOS_MLDSA44_keypair_internal`, `APTOS_MLDSA44_signature_internal`
+  and `APTOS_MLDSA44_verify`.
+
+`tests/static_library.rs` inspects the compiled library with `nm` and fails if it references any
+allocator or RNG symbol, or exports anything outside the `APTOS_MLDSA44_` namespace.
+
+## API
+
+```rust
+pub fn keypair_from_seed(
+    seed: &[u8; SEED_BYTES],           // 32-byte seed ξ
+    pk: &mut [u8; PUBLIC_KEY_BYTES],   // 1312 bytes
+    sk: &mut [u8; SECRET_KEY_BYTES],   // 2560 bytes (expanded secret key)
+) -> Result<(), Error>;
+
+pub fn sign(
+    sig: &mut [u8; SIGNATURE_BYTES],   // 2420 bytes
+    msg: &[u8],
+    ctx: &[u8],                        // at most 255 bytes
+    rnd: &[u8; RND_BYTES],             // 32 bytes: random = hedged, all zeros = deterministic
+    sk: &[u8; SECRET_KEY_BYTES],
+) -> Result<(), Error>;
+
+pub fn verify(
+    sig: &[u8; SIGNATURE_BYTES],
+    msg: &[u8],
+    ctx: &[u8],
+    pk: &[u8; PUBLIC_KEY_BYTES],
+) -> Result<(), Error>;
+```
+
+- `keypair_from_seed` is FIPS 204 `ML-DSA.KeyGen_internal(ξ)`: deterministic in the seed.
+- `sign` and `verify` are pure ML-DSA-44 (`ML-DSA.Sign` / `ML-DSA.Verify`) with a context string.
+  The empty context is the default FIPS 204 context.
+- Fixed-size inputs and outputs are Rust arrays, so the C code only ever sees buffers of the sizes
+  it expects. A context longer than 255 bytes is rejected in Rust with `Error::ContextTooLong`,
+  before calling into C.
+
+### Result of `verify`
+
+Every public key and signature of the right length is accepted as input; all structural checks
+(hint encoding, `‖z‖∞` bound, challenge) are part of verification. The mldsa-native return code
+maps to:
+
+| mldsa-native return code             | `verify` result                 |
+| ------------------------------------ | ------------------------------- |
+| `0`                                  | `Ok(())`                        |
+| `-6` (`MLD_ERR_INVALID_SIGNATURE`)   | `Err(Error::InvalidSignature)`  |
+| anything else                        | `Err(Error::Unexpected(rc))`    |
+
+**Every `Err` is a rejection.** With this crate's configuration, `-6` is the only nonzero code
+`verify` can return: `MLD_ERR_OUT_OF_MEMORY` needs a custom allocator, which the configuration
+rejects at compile time, and `MLD_ERR_INVALID_ARG` needs a context longer than 255 bytes, which
+`verify` rejects before calling into C. `Error::Unexpected` is kept distinct only so that tests
+can tell an impossible code apart from a genuine rejection.
+
+`keypair_from_seed` and `sign` return `Ok(())` on `0` and `Err(Error::Unexpected(rc))` otherwise;
+the only nonzero code reachable for `sign` is `MLD_ERR_SIGN_ATTEMPTS_EXHAUSTED`, with probability
+below 2^-256.
+
+## Build configuration
+
+- `src/aptos_mldsa44.c` is the only C translation unit. It selects our configuration, includes
+  upstream's single compilation unit `mldsa_native.c`, and checks at compile time that the vendored
+  sizes, error codes and function signatures are the ones `src/lib.rs` hard-codes.
+- `src/aptos_mldsa_native_config.h` is the whole mldsa-native configuration. It **refuses
+  externally-set options**: the parameter set, namespace and API qualifier may only be set there,
+  and every option that would change which code runs or what the API can return (native
+  backends, custom FIPS 202, custom allocator, custom RNG/zeroize/memcpy, PCT, signing hooks,
+  `MLDSA_DEBUG`, ...) triggers an `#error` if defined, so none of them can be injected through
+  `CFLAGS`.
+- `build.rs` only adds include paths and generic compiler flags (`-std=c99`, warnings, and
+  `-fstack-clash-protection` on non-Apple Unix targets). It compiles no assembly.
+
+Building needs a C compiler (via the [`cc`](https://crates.io/crates/cc) crate). The tests also
+need `nm` (or `llvm-nm`).
+
+```sh
+cargo test
+cargo test --release
+```
+
+## Vendored sources
+
+`mldsa-native/` is an exact copy of a subset of upstream tag `v2.1.0` (commit
+`c9999d77599a9f0f0281ad745ad59a83f177b22c`): `LICENSE` and the portable C implementation under
+`mldsa/`, without `mldsa/README.md`, the assembly bundle `mldsa/mldsa_native_asm.S`, and the
+native backends (`mldsa/src/native/`, `mldsa/src/fips202/native/`). No vendored file is modified;
+all of our configuration lives in `src/` and `build.rs`.
+
+`PROVENANCE` records the tag, the commit and the SHA-256 of every vendored file. `cargo test`
+checks it offline (`tests/vendored_sources.rs`). To check the vendored tree against upstream:
+
+```sh
+git clone --depth 1 --branch v2.1.0 https://github.com/pq-code-package/mldsa-native /tmp/mldsa-native
+./revendor.sh --check /tmp/mldsa-native v2.1.0
+```
+
+CI runs this check on every push and pull request.
+
+To move to a new upstream tag, clone it and run `./revendor.sh /tmp/mldsa-native <tag>`, which
+replaces `mldsa-native/` and `PROVENANCE`. Then update `MLDSA_NATIVE_TAG` and
+`MLDSA_NATIVE_COMMIT` in `src/lib.rs`, re-check the configuration options and the error codes
+`verify` can return (see the comments in `src/aptos_mldsa_native_config.h` and `src/lib.rs`),
+and re-run the tests.
+
+## Security
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
+## Licensing
+
+- Files under `mldsa-native/` are copied unmodified from
+  [mldsa-native](https://github.com/pq-code-package/mldsa-native). They are copyright The
+  mldsa-native project authors (and others, as listed in `mldsa-native/LICENSE` and in each
+  file's header), and are available under Apache-2.0 OR ISC OR MIT; see
+  [`mldsa-native/LICENSE`](mldsa-native/LICENSE).
+- Everything else in this repository is copyright Aptos Foundation and is licensed under the
+  Innovation-Enabling Source Code License in [`LICENSE`](LICENSE).
+
+The crate's license expression in `Cargo.toml` is therefore
+`LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)`.

@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test-linux-x86_64:
+    name: Test (Linux x86_64, aptos-core flags)
+    runs-on: ubuntu-latest
+    env:
+      # The compiler and flags aptos-core builds x86_64-unknown-linux-gnu with (its
+      # .cargo/config.toml), so the C code is tested as aptos-core compiles it.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      RUSTFLAGS: >-
+        --cfg tokio_unstable -C link-arg=-fuse-ld=lld -C force-frame-pointers=yes
+        -C force-unwind-tables=yes -C target-cpu=x86-64-v3
+      CC_x86_64_unknown_linux_gnu: clang
+      CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64-v3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install clang and lld
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang lld
+      - name: Install the Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+
+  test-macos-aarch64:
+    name: Test (macOS aarch64)
+    runs-on: macos-latest
+    env:
+      # aptos-core's default ([build]) rustflags.
+      RUSTFLAGS: --cfg tokio_unstable -C force-frame-pointers=yes -C force-unwind-tables=yes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - run: cargo test --locked
+      - run: cargo test --locked --release
+
+  lint:
+    name: Lint (clippy, rustfmt)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      # Like aptos-core, formatting is checked with the nightly rustfmt (see rustfmt.toml).
+      - name: Install nightly rustfmt
+        run: rustup toolchain install nightly --profile minimal --component rustfmt
+      - run: cargo +nightly fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+
+  vendoring:
+    name: Vendored sources match upstream
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Clone mldsa-native at the tag recorded in PROVENANCE
+        run: |
+          tag="$(sed -n 's/^tag: //p' PROVENANCE)"
+          echo "MLDSA_NATIVE_TAG=$tag" >> "$GITHUB_ENV"
+          git -c advice.detachedHead=false clone --depth 1 --branch "$tag" \
+            https://github.com/pq-code-package/mldsa-native "$RUNNER_TEMP/mldsa-native"
+      - name: Check mldsa-native/ and PROVENANCE against upstream
+        run: ./revendor.sh --check "$RUNNER_TEMP/mldsa-native" "$MLDSA_NATIVE_TAG"

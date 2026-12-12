@@ -16,6 +16,11 @@ publish = false
 repository = "https://github.com/aptos-labs/aptos-mldsa-native"
 rust-version = "1.100"
 
+# No benchmarks in the library itself: otherwise `cargo bench -- --measurement-time 10` would
+# also pass Criterion's options to the library's libtest harness, which rejects them.
+[lib]
+bench = false
+
 [dependencies]
 
 # Same version requirements as aptos-core's [workspace.dependencies], so that aptos-core's
@@ -24,11 +29,18 @@ rust-version = "1.100"
 cc = "1.2.50"
 
 [dev-dependencies]
+# Same version requirement as aptos-core, without the default features: `rayon` only parallelizes
+# the statistics, and `plotters` only draws the HTML report when gnuplot is not installed.
+criterion = { version = "0.8.2", default-features = false }
 hex = "0.4.3"
 rand = "0.7.3"
 serde_json = "1.0.81"
 sha2 = "0.9.3"
 sha3 = "0.9.1"
+
+[[bench]]
+name = "ml_dsa_44"
+harness = false
 
 # A standalone workspace: never absorbed into a parent directory's workspace.
 [workspace]

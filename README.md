@@ -146,6 +146,19 @@ block records the upstream repository, commit and file, and how the file was fil
 trimmed. `tests/vectors/trim/main.py` regenerates them (with `acvp.py`, `wycheproof.py` and
 `common.py` next to it); see its docstring.
 
+## Benchmarks
+
+`benches/ml_dsa_44.rs` uses [Criterion](https://crates.io/crates/criterion) to measure, through
+the public API, key generation from a seed (what loading a private key costs, since callers store
+only the seed), and randomized signing and verification of a 32-byte message with the empty context:
+
+```sh
+cargo bench
+cargo bench -- --measurement-time 10   # Criterion options go after `--`
+```
+
+Results are written to `target/criterion/` (with an HTML report if gnuplot is installed).
+
 ## Vendored sources
 
 `mldsa-native/` is an exact copy of a subset of upstream tag `v2.1.0` (commit

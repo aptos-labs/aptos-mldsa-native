@@ -113,6 +113,31 @@ cargo test
 cargo test --release
 ```
 
+## Tests
+
+Besides the unit tests in `src/unit_tests/` and the checks of the compiled library
+(`tests/static_library.rs`) and of the vendored sources (`tests/vendored_sources.rs`), `cargo test`
+runs the following suites against this crate's public API:
+
+- **Known-answer tests**: key generation, signing and verification must reproduce, byte for
+  byte, the ML-DSA-44 vectors of
+  - [NIST ACVP](https://github.com/usnistgov/ACVP-Server) (`tests/acvp.rs`): key generation from
+    a seed, deterministic and randomized signing, verification, with and without a context string;
+  - [Wycheproof](https://github.com/C2SP/wycheproof) (`tests/wycheproof.rs`): malformed hint
+    encodings, out-of-range `z`, wrong lengths, contexts longer than 255 bytes, key generation
+    and signing from a seed, including the ML-DSA-44 cases of Wycheproof pull requests that were
+    still open when the files were generated.
+
+Helpers shared by these suites are in `tests/common/`. Every rejection must be
+`Error::InvalidSignature` (or `Error::ContextTooLong` for a context longer than 255 bytes), never
+`Error::Unexpected`.
+
+The vectors in `tests/vectors/` are trimmed copies of the upstream files: ML-DSA-44 and pure
+ML-DSA only, with outputs that the tests recompute stored as SHA-256 digests. Each file's `source`
+block records the upstream repository, commit and file, and how the file was filtered and
+trimmed. `tests/vectors/trim/main.py` regenerates them (with `acvp.py`, `wycheproof.py` and
+`common.py` next to it); see its docstring.
+
 ## Vendored sources
 
 `mldsa-native/` is an exact copy of a subset of upstream tag `v2.1.0` (commit
@@ -148,8 +173,19 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
   mldsa-native project authors (and others, as listed in `mldsa-native/LICENSE` and in each
   file's header), and are available under Apache-2.0 OR ISC OR MIT; see
   [`mldsa-native/LICENSE`](mldsa-native/LICENSE).
-- Everything else in this repository is copyright Aptos Foundation and is licensed under the
-  Innovation-Enabling Source Code License in [`LICENSE`](LICENSE).
+- The test vectors `tests/vectors/*/*.json` are trimmed from third-party files. Each file's
+  `source` block records the upstream repository and commit it was generated from, and how it
+  was filtered and trimmed:
+  - `acvp/*.json` come from NIST's [ACVP-Server](https://github.com/usnistgov/ACVP-Server), a
+    work of the US government.
+  - `wycheproof/*.json` come from [C2SP Wycheproof](https://github.com/C2SP/wycheproof) (copyright
+    The Wycheproof Authors, Apache-2.0); the cases in `wycheproof/verify_unmerged.json` come from
+    pull requests to it. A copy of that license is in
+    [`tests/vectors/wycheproof/LICENSE`](tests/vectors/wycheproof/LICENSE).
+- Everything else in this repository, including the tests and the `tests/vectors/trim/*.py`
+  scripts, is copyright Aptos Foundation and is licensed under the Innovation-Enabling Source
+  Code License in [`LICENSE`](LICENSE).
 
 The crate's license expression in `Cargo.toml` is therefore
-`LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)`.
+`LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)`. The test vectors are only read by the tests;
+they are not compiled into the library.

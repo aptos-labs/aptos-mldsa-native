@@ -48,7 +48,7 @@ pub fn sign(
     sig: &mut [u8; SIGNATURE_BYTES],   // 2420 bytes
     msg: &[u8],
     ctx: &[u8],                        // at most 255 bytes
-    rnd: &[u8; RND_BYTES],             // 32 bytes: random = hedged, all zeros = deterministic
+    rnd: &[u8; RND_BYTES],             // fresh random bytes, or all zeros for deterministic
     sk: &[u8; SECRET_KEY_BYTES],
 ) -> Result<(), Error>;
 
@@ -93,13 +93,15 @@ below 2^-256.
 
 - `src/aptos_mldsa44.c` is the only C translation unit. It selects our configuration, includes
   upstream's single compilation unit `mldsa_native.c`, and checks at compile time that the vendored
-  sizes, error codes and function signatures are the ones `src/lib.rs` hard-codes.
-- `src/aptos_mldsa_native_config.h` is the whole mldsa-native configuration. It **refuses
-  externally-set options**: the parameter set, namespace and API qualifier may only be set there,
-  and every option that would change which code runs or what the API can return (native
+  sizes and error codes are the ones `src/lib.rs` hard-codes, and the function signatures the
+  ones `src/ffi.rs` declares.
+- `src/aptos_mldsa_native_config.h`, together with `src/aptos_mldsa_native_config_guards.h`
+  which it includes, is the whole mldsa-native configuration. It **refuses externally-set
+  options**: the parameter set, namespace and API qualifier may only be set in the former, and
+  every other option that would change which code runs or what the API can return (native
   backends, custom FIPS 202, custom allocator, custom RNG/zeroize/memcpy, PCT, signing hooks,
-  `MLDSA_DEBUG`, ...) triggers an `#error` if defined, so none of them can be injected through
-  `CFLAGS`.
+  `MLDSA_DEBUG`, ...) triggers an `#error` in the latter if defined, so none of them can be
+  injected through `CFLAGS`.
 - `build.rs` only adds include paths and generic compiler flags (`-std=c99`, warnings, and
   `-fstack-clash-protection` on non-Apple Unix targets). It compiles no assembly.
 
@@ -132,8 +134,8 @@ CI runs this check on every push and pull request.
 To move to a new upstream tag, clone it and run `./revendor.sh /tmp/mldsa-native <tag>`, which
 replaces `mldsa-native/` and `PROVENANCE`. Then update `MLDSA_NATIVE_TAG` and
 `MLDSA_NATIVE_COMMIT` in `src/lib.rs`, re-check the configuration options and the error codes
-`verify` can return (see the comments in `src/aptos_mldsa_native_config.h` and `src/lib.rs`),
-and re-run the tests.
+`verify` can return (see the comments in `src/aptos_mldsa_native_config.h`,
+`src/aptos_mldsa_native_config_guards.h` and `src/lib.rs`), and re-run the tests.
 
 ## Security
 

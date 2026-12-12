@@ -9,8 +9,8 @@
  * mldsa-native is designed to be built as a single compilation unit:
  * mldsa_native.c #includes every implementation file. This file selects our
  * configuration (aptos_mldsa_native_config.h), checks at compile time that the
- * vendored code agrees with what src/lib.rs assumes, and then includes the
- * vendored, unmodified mldsa_native.c.
+ * vendored code agrees with what src/lib.rs and src/ffi.rs assume, and then
+ * includes the vendored, unmodified mldsa_native.c.
  */
 
 #if defined(MLD_CONFIG_FILE)
@@ -45,7 +45,7 @@
 
 #include "mldsa_native.c"
 
-/* The functions src/lib.rs links against, declared exactly as in its
+/* The functions src/ffi.rs links against, declared exactly as in its
  * `extern "C"` block: if the vendored definitions above have a different
  * name or signature, this does not compile ("conflicting types"). */
 int APTOS_MLDSA44_keypair_internal(uint8_t *pk, uint8_t *sk,

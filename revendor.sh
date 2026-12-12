@@ -5,8 +5,8 @@
 # Vendors (or checks) the mldsa-native C sources compiled by this crate.
 #
 # The vendored tree is an exact, unmodified copy of a subset of an upstream release tag. All of our
-# configuration lives in src/ (aptos_mldsa_native_config.h, aptos_mldsa44.c) and build.rs, never in
-# the vendored files. `PROVENANCE` records the tag, the commit and the SHA-256 of every vendored
+# configuration lives in src/ (aptos_mldsa_native_config.h, aptos_mldsa_native_config_guards.h,
+# aptos_mldsa44.c) and build.rs, never in the vendored files. `PROVENANCE` records the tag, the commit and the SHA-256 of every vendored
 # file; `cargo test` fails (offline) if any vendored file differs from it.
 #
 # Usage:
@@ -16,7 +16,8 @@
 #
 # After re-vendoring a new tag, also update `MLDSA_NATIVE_TAG` / `MLDSA_NATIVE_COMMIT` in
 # src/lib.rs, re-check the configuration options and the error codes that `verify` can return
-# (see the comments in src/aptos_mldsa_native_config.h and src/lib.rs), and re-run the tests.
+# (see the comments in src/aptos_mldsa_native_config.h, src/aptos_mldsa_native_config_guards.h
+# and src/lib.rs), and re-run the tests.
 #
 # The subset is `LICENSE` plus the portable C implementation under `mldsa/`: the native
 # (assembly/intrinsics) backends, the assembly bundle and the README are left out, since this crate

@@ -48,7 +48,7 @@ pub fn sign(
     sig: &mut [u8; SIGNATURE_BYTES],   // 2420 bytes
     msg: &[u8],
     ctx: &[u8],                        // at most 255 bytes
-    rnd: &[u8; RND_BYTES],             // 32 bytes: random = hedged, all zeros = deterministic
+    rnd: &[u8; RND_BYTES],             // fresh random bytes, or all zeros for deterministic
     sk: &[u8; SECRET_KEY_BYTES],
 ) -> Result<(), Error>;
 
@@ -93,13 +93,15 @@ below 2^-256.
 
 - `src/aptos_mldsa44.c` is the only C translation unit. It selects our configuration, includes
   upstream's single compilation unit `mldsa_native.c`, and checks at compile time that the vendored
-  sizes, error codes and function signatures are the ones `src/lib.rs` hard-codes.
-- `src/aptos_mldsa_native_config.h` is the whole mldsa-native configuration. It **refuses
-  externally-set options**: the parameter set, namespace and API qualifier may only be set there,
-  and every option that would change which code runs or what the API can return (native
+  sizes and error codes are the ones `src/lib.rs` hard-codes, and the function signatures the
+  ones `src/ffi.rs` declares.
+- `src/aptos_mldsa_native_config.h`, together with `src/aptos_mldsa_native_config_guards.h`
+  which it includes, is the whole mldsa-native configuration. It **refuses externally-set
+  options**: the parameter set, namespace and API qualifier may only be set in the former, and
+  every other option that would change which code runs or what the API can return (native
   backends, custom FIPS 202, custom allocator, custom RNG/zeroize/memcpy, PCT, signing hooks,
-  `MLDSA_DEBUG`, ...) triggers an `#error` if defined, so none of them can be injected through
-  `CFLAGS`.
+  `MLDSA_DEBUG`, ...) triggers an `#error` in the latter if defined, so none of them can be
+  injected through `CFLAGS`.
 - `build.rs` only adds include paths and generic compiler flags (`-std=c99`, warnings, and
   `-fstack-clash-protection` on non-Apple Unix targets). It compiles no assembly.
 
@@ -110,6 +112,52 @@ need `nm` (or `llvm-nm`).
 cargo test
 cargo test --release
 ```
+
+## Tests
+
+Besides the unit tests in `src/unit_tests/` and the checks of the compiled library
+(`tests/static_library.rs`) and of the vendored sources (`tests/vendored_sources.rs`), `cargo test`
+runs the following suites against this crate's public API:
+
+- **Known-answer tests**: key generation, signing and verification must reproduce, byte for
+  byte, the ML-DSA-44 vectors of
+  - [NIST ACVP](https://github.com/usnistgov/ACVP-Server) (`tests/acvp.rs`): key generation from
+    a seed, deterministic and randomized signing, verification, with and without a context string;
+  - [Wycheproof](https://github.com/C2SP/wycheproof) (`tests/wycheproof.rs`): malformed hint
+    encodings, out-of-range `z`, wrong lengths, contexts longer than 255 bytes, key generation
+    and signing from a seed, including the ML-DSA-44 cases of Wycheproof pull requests that were
+    still open when the files were generated.
+- **Malicious-input tests**:
+  - forged hints (`tests/forged_hints.rs`): signatures with `z = 0` forged for public keys with
+    `t1 = 0`, whose hint section can be chosen byte by byte, must be accepted exactly when FIPS
+    204's `HintBitUnpack` accepts the encoding (exactly ω hints, ω+1 hints, unsorted or duplicate
+    indices, non-zero padding, bad counts, random hint sections);
+  - mutations (`tests/mutations.rs`): mutated honest signatures (bit flips, out-of-range `z`,
+    hint-section tweaks) must be rejected;
+  - degenerate inputs (`tests/degenerate.rs`): degenerate keys and signatures must be rejected.
+
+Helpers shared by these suites are in `tests/common/`. Every rejection must be
+`Error::InvalidSignature` (or `Error::ContextTooLong` for a context longer than 255 bytes), never
+`Error::Unexpected`.
+
+The vectors in `tests/vectors/` are trimmed copies of the upstream files: ML-DSA-44 and pure
+ML-DSA only, with outputs that the tests recompute stored as SHA-256 digests. Each file's `source`
+block records the upstream repository, commit and file, and how the file was filtered and
+trimmed. `tests/vectors/trim/main.py` regenerates them (with `acvp.py`, `wycheproof.py` and
+`common.py` next to it); see its docstring.
+
+## Benchmarks
+
+`benches/ml_dsa_44.rs` uses [Criterion](https://crates.io/crates/criterion) to measure, through
+the public API, key generation from a seed (what loading a private key costs, since callers store
+only the seed), and randomized signing and verification of a 32-byte message with the empty context:
+
+```sh
+cargo bench
+cargo bench -- --measurement-time 10   # Criterion options go after `--`
+```
+
+Results are written to `target/criterion/` (with an HTML report if gnuplot is installed).
 
 ## Vendored sources
 
@@ -132,8 +180,8 @@ CI runs this check on every push and pull request.
 To move to a new upstream tag, clone it and run `./revendor.sh /tmp/mldsa-native <tag>`, which
 replaces `mldsa-native/` and `PROVENANCE`. Then update `MLDSA_NATIVE_TAG` and
 `MLDSA_NATIVE_COMMIT` in `src/lib.rs`, re-check the configuration options and the error codes
-`verify` can return (see the comments in `src/aptos_mldsa_native_config.h` and `src/lib.rs`),
-and re-run the tests.
+`verify` can return (see the comments in `src/aptos_mldsa_native_config.h`,
+`src/aptos_mldsa_native_config_guards.h` and `src/lib.rs`), and re-run the tests.
 
 ## Security
 
@@ -146,8 +194,19 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
   mldsa-native project authors (and others, as listed in `mldsa-native/LICENSE` and in each
   file's header), and are available under Apache-2.0 OR ISC OR MIT; see
   [`mldsa-native/LICENSE`](mldsa-native/LICENSE).
-- Everything else in this repository is copyright Aptos Foundation and is licensed under the
-  Innovation-Enabling Source Code License in [`LICENSE`](LICENSE).
+- The test vectors `tests/vectors/*/*.json` are trimmed from third-party files. Each file's
+  `source` block records the upstream repository and commit it was generated from, and how it
+  was filtered and trimmed:
+  - `acvp/*.json` come from NIST's [ACVP-Server](https://github.com/usnistgov/ACVP-Server), a
+    work of the US government.
+  - `wycheproof/*.json` come from [C2SP Wycheproof](https://github.com/C2SP/wycheproof) (copyright
+    The Wycheproof Authors, Apache-2.0); the cases in `wycheproof/verify_unmerged.json` come from
+    pull requests to it. A copy of that license is in
+    [`tests/vectors/wycheproof/LICENSE`](tests/vectors/wycheproof/LICENSE).
+- Everything else in this repository, including the tests and the `tests/vectors/trim/*.py`
+  scripts, is copyright Aptos Foundation and is licensed under the Innovation-Enabling Source
+  Code License in [`LICENSE`](LICENSE).
 
 The crate's license expression in `Cargo.toml` is therefore
-`LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)`.
+`LicenseRef-Aptos AND (Apache-2.0 OR ISC OR MIT)`. The test vectors are only read by the tests;
+they are not compiled into the library.

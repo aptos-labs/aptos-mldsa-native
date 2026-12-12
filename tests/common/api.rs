@@ -50,3 +50,31 @@ pub fn sign_or_none(
         Err(e) => panic!("sign returned {:?} for a {}-byte context", e, ctx.len()),
     }
 }
+
+pub fn signature(
+    sk: &[u8; SECRET_KEY_BYTES],
+    msg: &[u8],
+    ctx: &[u8],
+    rnd: &[u8; RND_BYTES],
+) -> [u8; SIGNATURE_BYTES] {
+    let mut sig = [0u8; SIGNATURE_BYTES];
+    sign(&mut sig, msg, ctx, rnd, sk).expect("signing");
+    sig
+}
+
+/// Asserts that a pure ML-DSA, empty-context signature is accepted if `expected`, and otherwise
+/// genuinely rejected (`Error::InvalidSignature`).
+pub fn assert_verifies(
+    pk: &[u8; PUBLIC_KEY_BYTES],
+    msg: &[u8],
+    sig: &[u8; SIGNATURE_BYTES],
+    expected: bool,
+    what: &str,
+) {
+    let expected = if expected {
+        Ok(())
+    } else {
+        Err(Error::InvalidSignature)
+    };
+    assert_eq!(verify(sig, msg, b"", pk), expected, "{}", what);
+}

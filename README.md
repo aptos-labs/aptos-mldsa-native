@@ -127,6 +127,14 @@ runs the following suites against this crate's public API:
     encodings, out-of-range `z`, wrong lengths, contexts longer than 255 bytes, key generation
     and signing from a seed, including the ML-DSA-44 cases of Wycheproof pull requests that were
     still open when the files were generated.
+- **Malicious-input tests**:
+  - forged hints (`tests/forged_hints.rs`): signatures with `z = 0` forged for public keys with
+    `t1 = 0`, whose hint section can be chosen byte by byte, must be accepted exactly when FIPS
+    204's `HintBitUnpack` accepts the encoding (exactly ω hints, ω+1 hints, unsorted or duplicate
+    indices, non-zero padding, bad counts, random hint sections);
+  - mutations (`tests/mutations.rs`): mutated honest signatures (bit flips, out-of-range `z`,
+    hint-section tweaks) must be rejected;
+  - degenerate inputs (`tests/degenerate.rs`): degenerate keys and signatures must be rejected.
 
 Helpers shared by these suites are in `tests/common/`. Every rejection must be
 `Error::InvalidSignature` (or `Error::ContextTooLong` for a context longer than 255 bytes), never

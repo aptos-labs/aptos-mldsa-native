@@ -7,4 +7,7 @@
 #![allow(dead_code)]
 
 pub mod api;
+pub mod forgery;
+pub mod hints;
+pub mod layout;
 pub mod vectors;

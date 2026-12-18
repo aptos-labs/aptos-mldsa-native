@@ -43,6 +43,21 @@
 #error "mldsa-native error codes differ from src/lib.rs"
 #endif
 
+#if defined(APTOS_MLDSA_CT_TESTING)
+/* Use the macros before mldsa_native.c undefines them at the end of the unit. */
+#include "src/common.h"
+
+void APTOS_MLDSA44_ct_secret(const uint8_t *p, size_t n)
+{
+  MLD_CT_TESTING_SECRET(p, n);
+}
+
+void APTOS_MLDSA44_ct_declassify(const uint8_t *p, size_t n)
+{
+  MLD_CT_TESTING_DECLASSIFY(p, n);
+}
+#endif
+
 #include "mldsa_native.c"
 
 /* The functions src/ffi.rs links against, declared exactly as in its

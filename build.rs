@@ -6,10 +6,9 @@
 //!
 //! There is exactly one C translation unit, `src/aptos_mldsa44.c`, which selects our configuration
 //! (`src/aptos_mldsa_native_config.h`, which includes `src/aptos_mldsa_native_config_guards.h`)
-//! and then `#include`s upstream's single compilation unit `mldsa_native.c`. All configuration
-//! lives in those three files: this script only adds include paths and generic compiler flags,
-//! and compiles no assembly. In particular, nothing here enables mldsa-native's native backends,
-//! so the same portable C runs on every machine.
+//! and then `#include`s upstream's single compilation unit `mldsa_native.c`. This script adds
+//! include paths and generic compiler flags and forwards the test-only `aptos_mldsa_ct_testing`
+//! cfg to C for Valgrind annotations. Only the portable C backend is compiled.
 //!
 //! The library has no dependencies besides the C library's `memcpy`/`memset` (and the
 //! compiler's stack-protector/stack-probe helpers); `tests/static_library.rs` checks that it
@@ -21,6 +20,7 @@ use std::{
 };
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(aptos_mldsa_ct_testing)");
     let manifest_dir =
         PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
     let src = manifest_dir.join("src");
@@ -34,7 +34,7 @@ fn main() {
     rerun_if_changed(&manifest_dir.join("mldsa-native"));
 }
 
-/// The compiler invocation for `src/aptos_mldsa44.c`: include paths and generic flags only.
+/// The compiler invocation for `src/aptos_mldsa44.c`.
 fn c_build(src: &Path, vendored: &Path) -> cc::Build {
     let mut build = cc::Build::new();
     build
@@ -45,6 +45,10 @@ fn c_build(src: &Path, vendored: &Path) -> cc::Build {
         .include(vendored)
         .warnings(true)
         .extra_warnings(true);
+
+    if env::var_os("CARGO_CFG_APTOS_MLDSA_CT_TESTING").is_some() {
+        build.define("APTOS_MLDSA_CT_TESTING", None);
+    }
 
     if !build.get_compiler().is_like_msvc() {
         // Upstream's code is C90-compatible and CI-tested as C99; avoid GNU dialect extensions.

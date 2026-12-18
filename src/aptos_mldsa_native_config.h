@@ -13,7 +13,8 @@
  * upstream default. The options that would change which code runs or what
  * the API can return are explicitly rejected, here for the options set in
  * this file and in aptos_mldsa_native_config_guards.h for the others, so that
- * they cannot be injected through CFLAGS either.
+ * they cannot be injected through CFLAGS either. The test build allows
+ * Valgrind annotations for constant-time checks.
  *
  * Resulting build:
  *  - ML-DSA-44 only, portable C only: no native (assembly/intrinsics)
@@ -57,6 +58,10 @@
 #error "MLD_CONFIG_INTERNAL_API_QUALIFIER must not be set outside aptos_mldsa_native_config.h"
 #endif
 #define MLD_CONFIG_INTERNAL_API_QUALIFIER static
+
+#if defined(APTOS_MLDSA_CT_TESTING)
+#define MLD_CONFIG_CT_TESTING_ENABLED
+#endif
 
 /* Every option not set above must stay at its upstream default. */
 #include "aptos_mldsa_native_config_guards.h"

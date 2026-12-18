@@ -91,6 +91,9 @@ below 2^-256.
 
 ## Build configuration
 
+Only 64-bit targets are supported because `sign` and `verify` do not enforce the message size
+bound in mldsa-native's proofs (`SIZE_MAX >> 12` bytes, just under 1 MiB on 32-bit targets).
+
 - `src/aptos_mldsa44.c` is the only C translation unit. It selects our configuration, includes
   upstream's single compilation unit `mldsa_native.c`, and checks at compile time that the vendored
   sizes and error codes are the ones `src/lib.rs` hard-codes, and the function signatures the

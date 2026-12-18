@@ -23,11 +23,12 @@ fn empty_context_is_pure_ml_dsa() {
 fn context_too_long_is_rejected_before_c() {
     let (pk, sk) = keypair();
     let long = [0u8; MAX_CONTEXT_BYTES + 1];
-    let mut sig = [0u8; SIGNATURE_BYTES];
+    let mut sig = [0xFF; SIGNATURE_BYTES];
     assert_eq!(
         sign(&mut sig, b"msg", &long, &[0u8; RND_BYTES], &sk),
         Err(Error::ContextTooLong)
     );
+    assert_eq!(sig, [0u8; SIGNATURE_BYTES]);
     let sig = signature(b"msg", b"", &[0u8; RND_BYTES]);
     assert_eq!(verify(&sig, b"msg", &long, &pk), Err(Error::ContextTooLong));
     // A 256-byte context must not wrap around to the empty one.

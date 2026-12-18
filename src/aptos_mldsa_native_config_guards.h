@@ -60,11 +60,15 @@
     defined(MLD_CONFIG_CUSTOM_ZEROIZE) ||            \
     defined(MLD_CONFIG_CUSTOM_MEMCPY) ||             \
     defined(MLD_CONFIG_CUSTOM_MEMSET) ||             \
-    defined(MLD_CONFIG_CT_TESTING_ENABLED) ||        \
     defined(MLD_CONFIG_NO_ASM) ||                    \
     defined(MLD_CONFIG_NO_ASM_VALUE_BARRIER) ||      \
     defined(MLD_CONFIG_MONOBUILD_KEEP_SHARED_HEADERS)
 #error "unsupported mldsa-native option for aptos-mldsa-native"
+#endif
+
+/* Only the constant-time test build may enable Valgrind annotations. */
+#if defined(MLD_CONFIG_CT_TESTING_ENABLED) && !defined(APTOS_MLDSA_CT_TESTING)
+#error "mldsa-native constant-time annotations require the test build"
 #endif
 
 /* Debug builds of mldsa-native add runtime assertions that print to stderr

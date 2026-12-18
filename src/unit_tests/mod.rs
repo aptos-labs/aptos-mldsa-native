@@ -3,6 +3,8 @@
 
 //! Unit tests of the safe wrappers, one topic per module, and the helpers they share.
 
+#[cfg(aptos_mldsa_ct_testing)]
+mod constant_time;
 mod context;
 mod determinism;
 mod garbage_inputs;

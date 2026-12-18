@@ -45,6 +45,49 @@ jobs:
       - run: cargo test --locked
       - run: cargo test --locked --release
 
+  constant-time-linux-x86_64:
+    name: Constant-time check (Linux x86_64, aptos-core flags)
+    runs-on: ubuntu-latest
+    env:
+      # Match test-linux-x86_64, with Valgrind annotations and debug info for file locations.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang
+      RUSTFLAGS: >-
+        --cfg tokio_unstable -C link-arg=-fuse-ld=lld -C force-frame-pointers=yes
+        -C force-unwind-tables=yes -C target-cpu=x86-64-v3 --cfg aptos_mldsa_ct_testing
+      CC_x86_64_unknown_linux_gnu: clang
+      CFLAGS_x86_64_unknown_linux_gnu: -march=x86-64-v3
+      CARGO_PROFILE_RELEASE_DEBUG: "true"
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: valgrind --error-exitcode=1 --track-origins=yes
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install clang, lld and Valgrind
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends clang lld valgrind
+      - name: Install the Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Check key generation and signing under Memcheck
+        id: check
+        run: cargo test --locked --release --lib constant_time
+      - name: Confirm Memcheck detects a branch on a secret
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' }}
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/negative-control.log"
+          if cargo test --locked --release --lib unit_tests::constant_time::negative_control_branch_on_secret \
+              -- --ignored --exact 2>&1 | tee "$log"; then
+            echo "Valgrind did not reject the deliberate branch on a secret"
+            exit 1
+          fi
+          # An unrelated failure must not count as a successful negative control.
+          grep -F 'Conditional jump or move depends on uninitialised value' "$log"
+          grep -F 'Uninitialised value was created by a client request' "$log"
+
   test-macos-aarch64:
     name: Test (macOS aarch64)
     runs-on: macos-latest

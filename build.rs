@@ -5,16 +5,20 @@
 //! library `aptos_mldsa_native`.
 //!
 //! There is exactly one C translation unit, `src/aptos_mldsa44.c`, which selects our configuration
-//! (`src/aptos_mldsa_native_config.h`) and then `#include`s upstream's single compilation unit
-//! `mldsa_native.c`. All configuration lives in those two files: this script only adds include
-//! paths and generic compiler flags, and compiles no assembly. In particular, nothing here
-//! enables mldsa-native's native backends, so the same portable C runs on every machine.
+//! (`src/aptos_mldsa_native_config.h`, which includes `src/aptos_mldsa_native_config_guards.h`)
+//! and then `#include`s upstream's single compilation unit `mldsa_native.c`. All configuration
+//! lives in those three files: this script only adds include paths and generic compiler flags,
+//! and compiles no assembly. In particular, nothing here enables mldsa-native's native backends,
+//! so the same portable C runs on every machine.
 //!
 //! The library has no dependencies besides the C library's `memcpy`/`memset` (and the
 //! compiler's stack-protector/stack-probe helpers); `tests/static_library.rs` checks that it
 //! references no heap allocator and no RNG.
 
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     let manifest_dir =
@@ -22,13 +26,23 @@ fn main() {
     let src = manifest_dir.join("src");
     let vendored = manifest_dir.join("mldsa-native").join("mldsa");
 
+    c_build(&src, &vendored).compile("aptos_mldsa_native");
+
+    rerun_if_changed(&src.join("aptos_mldsa44.c"));
+    rerun_if_changed(&src.join("aptos_mldsa_native_config.h"));
+    rerun_if_changed(&src.join("aptos_mldsa_native_config_guards.h"));
+    rerun_if_changed(&manifest_dir.join("mldsa-native"));
+}
+
+/// The compiler invocation for `src/aptos_mldsa44.c`: include paths and generic flags only.
+fn c_build(src: &Path, vendored: &Path) -> cc::Build {
     let mut build = cc::Build::new();
     build
         .file(src.join("aptos_mldsa44.c"))
-        // For aptos_mldsa_native_config.h.
-        .include(&src)
+        // For aptos_mldsa_native_config.h and aptos_mldsa_native_config_guards.h.
+        .include(src)
         // For mldsa_native.c, mldsa_native.h and src/*.
-        .include(&vendored)
+        .include(vendored)
         .warnings(true)
         .extra_warnings(true);
 
@@ -45,19 +59,9 @@ fn main() {
     if env::var_os("CARGO_CFG_UNIX").is_some() && target_vendor != "apple" {
         build.flag_if_supported("-fstack-clash-protection");
     }
+    build
+}
 
-    build.compile("aptos_mldsa_native");
-
-    println!(
-        "cargo:rerun-if-changed={}",
-        src.join("aptos_mldsa44.c").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        src.join("aptos_mldsa_native_config.h").display()
-    );
-    println!(
-        "cargo:rerun-if-changed={}",
-        manifest_dir.join("mldsa-native").display()
-    );
+fn rerun_if_changed(path: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
 }

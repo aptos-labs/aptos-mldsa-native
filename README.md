@@ -104,9 +104,11 @@ bound in mldsa-native's proofs (`SIZE_MAX >> 12` bytes, just under 1 MiB on 32-b
   every other option that would change which code runs or what the API can return (native
   backends, custom FIPS 202, custom allocator, custom RNG/zeroize/memcpy, PCT, signing hooks,
   `MLDSA_DEBUG`, ...) triggers an `#error` in the latter if defined, so none of them can be
-  injected through `CFLAGS`.
-- `build.rs` only adds include paths and generic compiler flags (`-std=c99`, warnings, and
-  `-fstack-clash-protection` on non-Apple Unix targets). It compiles no assembly.
+  injected through `CFLAGS`. The one test-only exception is `MLD_CONFIG_CT_TESTING_ENABLED`,
+  allowed only with `APTOS_MLDSA_CT_TESTING`.
+- `build.rs` adds include paths and generic compiler flags (`-std=c99`, warnings, and
+  `-fstack-clash-protection` on non-Apple Unix targets) and forwards the test-only
+  `aptos_mldsa_ct_testing` cfg to C. It compiles no assembly.
 
 Building needs a C compiler (via the [`cc`](https://crates.io/crates/cc) crate). The tests also
 need `nm` (or `llvm-nm`).
@@ -148,6 +150,16 @@ ML-DSA only, with outputs that the tests recompute stored as SHA-256 digests. Ea
 block records the upstream repository, commit and file, and how the file was filtered and
 trimmed. `tests/vectors/trim/main.py` regenerates them (with `acvp.py`, `wycheproof.py` and
 `common.py` next to it); see its docstring.
+
+### Constant-time testing
+
+On x86_64 Linux, CI runs release builds under Valgrind Memcheck with aptos-core's compiler
+and flags (Clang, `-march=x86-64-v3`). The test marks the seed and signing randomness as secret
+and checks the exercised key generation and signing paths for secret-dependent branches and
+memory accesses. A negative control deliberately branches on a secret to check detection.
+
+Verification uses only public inputs. The test verifies each signature for correctness.
+The Valgrind check does not cover other targets.
 
 ## Benchmarks
 

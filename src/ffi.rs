@@ -39,6 +39,15 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+#[cfg(all(test, aptos_mldsa_ct_testing))]
+unsafe extern "C" {
+    #[link_name = "APTOS_MLDSA44_ct_secret"]
+    pub fn ct_secret(p: *const u8, n: usize);
+
+    #[link_name = "APTOS_MLDSA44_ct_declassify"]
+    pub fn ct_declassify(p: *const u8, n: usize);
+}
+
 /// A valid, non-null pointer for possibly-empty byte strings. Rust's pointer for an empty slice
 /// may be dangling; C code is only guaranteed to accept valid pointers (or, in some places,
 /// `NULL`), so empty inputs point at this byte instead (it is never read: the length is 0).

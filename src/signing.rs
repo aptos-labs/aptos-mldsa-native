@@ -24,7 +24,10 @@ pub fn sign(
 ) -> Result<(), Error> {
     // FIPS 204 Algorithm 2, line 10: M' = IntegerToBytes(0, 1) || IntegerToBytes(|ctx|, 1) || ctx
     // || M. mldsa-native hashes `pre || msg`, so only the prefix is assembled here.
-    let ctx_len = u8::try_from(ctx.len()).map_err(|_| Error::ContextTooLong)?;
+    let Ok(ctx_len) = u8::try_from(ctx.len()) else {
+        sig.fill(0);
+        return Err(Error::ContextTooLong);
+    };
     let mut pre = [0u8; 2 + MAX_CONTEXT_BYTES];
     pre[1] = ctx_len;
     let pre_len = 2 + ctx.len();

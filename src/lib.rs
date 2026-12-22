@@ -11,6 +11,12 @@
 //! encodings, zeroization of secrets held by Rust) live in `aptos_crypto::ml_dsa_44` in
 //! [aptos-core](https://github.com/aptos-labs/aptos-core).
 //!
+//! # Targets
+//!
+//! Only 64-bit targets are supported. The mldsa-native proofs assume buffers of at most
+//! `SIZE_MAX >> 12` bytes. That is just under 1 MiB on 32-bit targets and just under 4 PiB on
+//! 64-bit targets. Callers of [`sign`] and [`verify`] must keep messages within this bound.
+//!
 //! # Build configuration
 //!
 //! See `src/aptos_mldsa_native_config.h`. In short: ML-DSA-44 only; portable C only (no native
@@ -35,6 +41,13 @@
 //! `MLD_CONFIG_CUSTOM_ALLOC_FREE`, which the configuration rejects at compile time, and
 //! `MLD_ERR_INVALID_ARG` needs a context longer than 255 bytes, which [`verify`] rejects before
 //! calling into C. [`verify`] nevertheless treats *any* nonzero code as a rejection.
+
+#[cfg(not(target_pointer_width = "64"))]
+compile_error!(
+    "aptos-mldsa-native supports 64-bit targets only: mldsa-native's proofs assume buffers of at \
+     most SIZE_MAX >> 12 bytes (just under 1 MiB on 32-bit targets), and `sign`/`verify` do not \
+     bound the message length"
+);
 
 mod ffi;
 mod keygen;
